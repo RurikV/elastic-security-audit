@@ -1,0 +1,12 @@
+{
+    "auditor": {
+        "username": "auditor",
+        "roles": [
+            "audit_reader"
+        ],
+        "full_name": "Security auditor",
+        "email": "auditor@example.com",
+        "metadata": {},
+        "enabled": true
+    }
+}

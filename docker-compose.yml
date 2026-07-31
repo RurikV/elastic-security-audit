@@ -1,0 +1,38 @@
+name: elastic-security-audit
+
+# Security-audit homework (Elastic Stack). Ships ACCESS-AUDIT logs from the
+# WooCommerce store into the HW1 Elasticsearch cluster, and (separately) an
+# `auditor` user is granted read access only to the audit-* indices.
+#
+# Audit sources:
+#   WooCommerce web UI  -> nginx access filtered to wp-login/wp-admin  -> audit-webui-*
+#   MySQL               -> MariaDB server_audit (CONNECT events)        -> audit-mysql-*
+#   Linux/Docker/K8s    -> systemd journal (auth/login/sudo)            -> audit-system-*
+#
+# Runs on the HW1 cluster's `elastic` network (reaches es-hot-1:9200 directly).
+
+services:
+  audit-filebeat:
+    image: docker.elastic.co/beats/filebeat:${STACK_VERSION}
+    container_name: audit-filebeat
+    user: root
+    environment:
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+    volumes:
+      - ./filebeat/audit-filebeat.yml:/usr/share/filebeat/audit-filebeat.yml:ro
+      - ./certs/ca.crt:/usr/share/filebeat/certs/ca/ca.crt:ro
+      # WooCommerce store component logs (the separately-deployed store):
+      - ${WC_LOGS_DIR:?set WC_LOGS_DIR in .env}/nginx:/var/log/audit/nginx:ro
+      - ${WC_LOGS_DIR}/mysql:/var/log/audit/mysql:ro
+      # Linux system journal (auth/login/sudo) + Docker/K8s container logs:
+      - /var/log/journal:/var/log/journal:ro
+      - /run/log/journal:/run/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    command: ["filebeat", "-e", "--strict.perms=false", "-c", "/usr/share/filebeat/audit-filebeat.yml"]
+    networks: [elastic]
+
+networks:
+  elastic:
+    external: true
+    name: elastic-homework_elastic

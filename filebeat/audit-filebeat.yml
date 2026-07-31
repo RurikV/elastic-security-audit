@@ -1,0 +1,63 @@
+# Filebeat — security access-audit shipper for the Elastic Stack homework.
+# Collects ACCESS-AUDIT events from 3 sources, one audit-* index per source.
+# (Runs on the HW1 cluster's elastic network; output to es-hot-1.)
+
+filebeat.inputs:
+
+  # 1) WooCommerce web UI access audit.
+  #    nginx access log, kept only for the auth/admin paths (logins + admin panel).
+  - type: filestream
+    id: audit-webui
+    paths:
+      - /var/log/audit/nginx/access.log
+    processors:
+      - drop_event:
+          when:
+            not:
+              regexp:
+                message: 'wp-login|wp-admin'
+      - add_fields:
+          target: audit
+          fields: { source: webui }
+
+  # 2) MySQL access audit — MariaDB server_audit plugin (CONNECT events:
+  #    who connected/disconnected, as which user, from where).
+  - type: filestream
+    id: audit-mysql
+    paths:
+      - /var/log/audit/mysql/server_audit.log
+    processors:
+      - add_fields:
+          target: audit
+          fields: { source: mysql }
+
+  # 3) Linux / Docker / Kubernetes-pod access audit — systemd journal
+  #    (PAM/sshd/sudo/login events from the host that runs the containers/pods).
+  - type: journald
+    id: audit-system
+    paths:
+      - /var/log/journal
+    processors:
+      - add_fields:
+          target: audit
+          fields: { source: system }
+
+output.elasticsearch:
+  hosts: ["https://es-hot-1:9200"]
+  username: "elastic"
+  password: "${ELASTIC_PASSWORD}"
+  ssl.certificate_authorities: ["/usr/share/filebeat/certs/ca/ca.crt"]
+  ssl.verification_mode: full
+  index: "audit-other-%{[agent.version]}"
+  indices:
+    - index: "audit-webui-%{[agent.version]}"
+      when.equals: { audit.source: "webui" }
+    - index: "audit-mysql-%{[agent.version]}"
+      when.equals: { audit.source: "mysql" }
+    - index: "audit-system-%{[agent.version]}"
+      when.equals: { audit.source: "system" }
+
+setup.ilm.enabled: false
+setup.template.enabled: false
+
+logging.level: info
